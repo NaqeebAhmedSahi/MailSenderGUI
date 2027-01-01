@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for MailFlow Pro GUI (Windows/Linux/macOS)."""
+"""PyInstaller spec for MailFlow Email GUI (Windows/Linux/macOS)."""
 
 from PyInstaller.utils.hooks import collect_all, collect_submodules
 
@@ -54,7 +54,7 @@ exe = EXE(
     a.zipfiles,
     a.datas,
     [],
-    name="mail-sender-gui",
+    name="MailFlowEmail",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

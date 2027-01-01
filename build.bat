@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 
 cd /d "%~dp0"
 
-echo MailFlow Pro - Windows Build
+echo MailFlow Email - Windows Build
 echo ============================
 echo.
 
@@ -32,7 +32,8 @@ python build.py
 if errorlevel 1 exit /b 1
 
 echo.
-echo Done. Double-click dist\mail-sender-gui.exe to run the app.
+echo Done. Double-click dist\MailFlowEmail.exe to run the app.
+echo Then run BUILD_MSI.bat to create dist\MailFlowEmail.msi
 echo.
 
 endlocal

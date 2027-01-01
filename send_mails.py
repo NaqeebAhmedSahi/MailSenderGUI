@@ -17,7 +17,7 @@ from mail_core import (
     split_emails,
 )
 from smtp_settings import (
-    PROVIDERS,
+    ALLOWED_PROVIDERS,
     apply_provider_defaults,
     normalize_password,
     provider_label,
@@ -65,7 +65,7 @@ def choose_column(columns: list[str]) -> int:
 
 
 def choose_provider() -> str:
-    keys = list(PROVIDERS.keys())
+    keys = list(ALLOWED_PROVIDERS)
     print("\nMailbox type:")
     for index, key in enumerate(keys, start=1):
         print(f"  {index}. {provider_label(key)}")
@@ -78,7 +78,7 @@ def choose_provider() -> str:
 
 def main() -> int:
     print("=" * 60)
-    print("Excel Bulk Mail Sender")
+    print("MailFlow Email — Gmail, Outlook, Yahoo")
     print("=" * 60)
 
     provider = choose_provider()
@@ -196,6 +196,15 @@ def main() -> int:
     if len(recipients) > 10:
         print(f"  ... and {len(recipients) - 10} more")
 
+    wait_text = prompt("Wait between emails in seconds [1]: ", required=False) or "1"
+    try:
+        wait_seconds = float(wait_text)
+        if wait_seconds < 0 or wait_seconds > 3600:
+            raise ValueError
+    except ValueError:
+        print("Wait must be a number of seconds from 0 to 3600.")
+        return 1
+
     if not prompt_yes_no("\nStart sending emails?", default=True):
         print("Cancelled.")
         return 0
@@ -233,6 +242,7 @@ def main() -> int:
         reply_to=reply_to,
         verify_ssl=verify_ssl,
         provider=provider,
+        delay_seconds=wait_seconds,
     )
 
     print("\n" + "=" * 60)

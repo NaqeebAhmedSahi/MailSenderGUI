@@ -514,6 +514,19 @@ def send_bulk_emails(
             on_progress(index, total, recipient, status)
 
         if index < total and not (should_stop and should_stop()):
-            time.sleep(delay_seconds)
+            _wait_between_emails(delay_seconds, should_stop)
 
     return sent, failed
+
+
+def _wait_between_emails(
+    delay_seconds: float,
+    should_stop: Callable[[], bool] | None = None,
+) -> None:
+    remaining = max(0.0, float(delay_seconds or 0))
+    while remaining > 0:
+        if should_stop and should_stop():
+            return
+        slice_seconds = min(0.2, remaining)
+        time.sleep(slice_seconds)
+        remaining -= slice_seconds

@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Reusable WiX source for MailFlow Email.
+  Build with BUILD_MSI.bat after dist\MailFlowEmail.exe exists.
+  UpgradeCode stays the same across versions so later MSI files upgrade this install.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="MailFlow Email"
+           Language="1033"
+           Version="1.1.0"
+           Manufacturer="MailFlow"
+           UpgradeCode="7E85939C-6508-4F3C-BA32-3FF5BF0FD0C7">
+    <Package InstallerVersion="200"
+             Compressed="yes"
+             InstallScope="perMachine"
+             Description="MailFlow Email installer for Gmail, Outlook, and Yahoo"
+             Comments="Separate from MailFlow Domain. Both apps can be installed together." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of MailFlow Email is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="MailFlow Email" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="MailFlow Email" />
+      </Directory>
+      <Directory Id="DesktopFolder" Name="Desktop" />
+    </Directory>
+
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="MainExecutable" Guid="1EEF5DC1-198A-4DAD-8970-E1AAEB186AE7" Win64="yes">
+        <File Id="MailFlowEmailEXE"
+              Name="MailFlowEmail.exe"
+              Source="$(var.ExePath)"
+              KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="ApplicationProgramsFolder">
+      <Component Id="StartMenuShortcut" Guid="D93DF84F-B7ED-4031-84C7-F0E06F0FF992" Win64="yes">
+        <Shortcut Id="AppStartMenuShortcut"
+                  Name="MailFlow Email"
+                  Description="Send campaigns from Gmail, Outlook, and Yahoo"
+                  Target="[INSTALLFOLDER]MailFlowEmail.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="RemoveStartMenuFolder" Directory="ApplicationProgramsFolder" On="uninstall" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\MailFlow\Email"
+                       Name="StartMenu"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="C2E966D3-92C1-457C-855E-22AEBB13DDC1" Win64="yes">
+        <Shortcut Id="AppDesktopShortcut"
+                  Name="MailFlow Email"
+                  Description="Send campaigns from Gmail, Outlook, and Yahoo"
+                  Target="[INSTALLFOLDER]MailFlowEmail.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\MailFlow\Email"
+                       Name="Desktop"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="MainFeature" Title="MailFlow Email" Level="1">
+      <ComponentRef Id="MainExecutable" />
+      <ComponentRef Id="StartMenuShortcut" />
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+  </Product>
+</Wix>

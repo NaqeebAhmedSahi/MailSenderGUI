@@ -36,12 +36,16 @@ from mail_core import (
     send_bulk_emails,
 )
 from smtp_settings import (
+    ALLOWED_PROVIDERS,
+    DEFAULT_PROVIDER,
     apply_provider_defaults,
     get_provider,
     guess_provider_from_email,
     normalize_password,
     provider_choices,
     provider_key_from_label,
+    format_provider_guide,
+    provider_guide,
     provider_label,
     smtp_login_username,
     test_smtp_login,
@@ -140,6 +144,10 @@ COLORS = {
     "warning": "#F59E0B",
     "danger": "#EF4444",
 }
+APP_TITLE = "MailFlow Email — Gmail, Outlook, Yahoo"
+APP_BRAND = "MailFlow Email"
+APP_TAGLINE = "Personal mailboxes only"
+APP_BANNER = "This app sends from Gmail, Google Workspace, Outlook, and Yahoo. For Hostinger, cPanel, and other domain panels, open MailFlow Domain."
 
 SCROLL_STEP = 3
 
@@ -524,7 +532,7 @@ class MailSenderApp(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title("MailFlow Pro — Bulk Mail Sender")
+        self.title(APP_TITLE)
         self.geometry("1120x780")
         self.minsize(980, 680)
         self.configure(fg_color=COLORS["bg"])
@@ -542,6 +550,7 @@ class MailSenderApp(ctk.CTk):
         self._closing = False
         self._testing_smtp = False
         self._loading_session = False
+        self._guide_window = None
         self._scroll_cleanup = None
         self.session = SessionStore()
 
@@ -572,7 +581,7 @@ class MailSenderApp(ctk.CTk):
 
         ctk.CTkLabel(
             brand,
-            text="MailFlow Pro",
+            text=APP_BRAND,
             font=ctk.CTkFont(family="Segoe UI", size=26, weight="bold"),
             text_color=COLORS["text"],
             anchor="w",
@@ -580,7 +589,7 @@ class MailSenderApp(ctk.CTk):
 
         ctk.CTkLabel(
             brand,
-            text="Excel-powered bulk delivery",
+            text=APP_TAGLINE,
             font=ctk.CTkFont(family="Segoe UI", size=13),
             text_color=COLORS["muted"],
             anchor="w",
@@ -643,7 +652,7 @@ class MailSenderApp(ctk.CTk):
 
         ctk.CTkLabel(
             top,
-            text="Campaign Setup",
+            text="Email Campaign Setup",
             font=ctk.CTkFont(family="Segoe UI", size=30, weight="bold"),
             text_color=COLORS["text"],
             anchor="w",
@@ -651,7 +660,7 @@ class MailSenderApp(ctk.CTk):
 
         ctk.CTkLabel(
             top,
-            text="Configure SMTP, load Excel recipients, and launch your campaign.",
+            text=APP_BANNER,
             font=ctk.CTkFont(family="Segoe UI", size=14),
             text_color=COLORS["muted"],
             anchor="w",
@@ -749,7 +758,7 @@ class MailSenderApp(ctk.CTk):
         card = Card(
             parent,
             title="Mailbox Connection",
-            subtitle="Connect Gmail, or a domain mailbox from Hostinger, cPanel, or any other hosting panel.",
+            subtitle="Use Gmail, Google Workspace, Outlook, or Yahoo. Domain panels belong in MailFlow Domain.",
             on_save=self._save_account,
         )
         card.grid(row=row, column=0, sticky="ew", pady=(0, 16))
@@ -765,7 +774,7 @@ class MailSenderApp(ctk.CTk):
             font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             text_color=COLORS["muted"],
             anchor="w",
-        ).grid(row=0, column=0, sticky="w", pady=(0, 6))
+        ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 6))
 
         self.provider_menu = ctk.CTkOptionMenu(
             provider_row,
@@ -778,12 +787,23 @@ class MailSenderApp(ctk.CTk):
             dropdown_fg_color=COLORS["surface"],
             command=self._on_provider_changed,
         )
-        self.provider_menu.grid(row=1, column=0, sticky="ew")
-        self.provider_menu.set(provider_label("gmail"))
+        self.provider_menu.grid(row=1, column=0, columnspan=2, sticky="ew")
+        self.provider_menu.set(provider_label(DEFAULT_PROVIDER))
+
+        self.guide_button = ctk.CTkButton(
+            provider_row,
+            text="How to get these settings",
+            height=42,
+            corner_radius=10,
+            fg_color=COLORS["accent"],
+            hover_color=COLORS["accent_hover"],
+            command=self._show_provider_guide,
+        )
+        self.guide_button.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(10, 0))
 
         self.provider_help = ctk.CTkLabel(
             card.body,
-            text=get_provider("gmail")["help"],
+            text=get_provider(DEFAULT_PROVIDER)["help"] + " Click How to get these settings for the full steps.",
             font=ctk.CTkFont(family="Segoe UI", size=12),
             text_color=COLORS["muted"],
             anchor="w",
@@ -1265,6 +1285,27 @@ class MailSenderApp(ctk.CTk):
         )
         self.stop_button.pack(side="left", padx=(12, 0))
 
+        wait_box = ctk.CTkFrame(actions, fg_color="transparent")
+        wait_box.pack(side="left", padx=(16, 0))
+        ctk.CTkLabel(
+            wait_box,
+            text="Wait between emails (seconds)",
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            text_color=COLORS["muted"],
+            anchor="w",
+        ).pack(anchor="w")
+        self.wait_seconds_entry = ctk.CTkEntry(
+            wait_box,
+            width=90,
+            height=36,
+            corner_radius=10,
+            border_color=COLORS["border"],
+            fg_color=COLORS["surface_alt"],
+            text_color=COLORS["text"],
+        )
+        self.wait_seconds_entry.pack(anchor="w", pady=(4, 0))
+        self.wait_seconds_entry.insert(0, "1")
+
         ctk.CTkButton(
             actions,
             text="Reset Campaign",
@@ -1365,7 +1406,9 @@ class MailSenderApp(ctk.CTk):
         current_host = self.smtp_host_entry.get().strip()
         defaults = apply_provider_defaults(provider, sender, keep_custom_host=current_host)
         self.password_label.configure(text=defaults["password_label"])
-        self.provider_help.configure(text=defaults["help"])
+        self.provider_help.configure(
+            text=defaults["help"] + " Click How to get these settings for the full steps."
+        )
         if fill_host:
             if defaults["smtp_host"]:
                 self.smtp_host_entry.delete(0, "end")
@@ -1377,14 +1420,98 @@ class MailSenderApp(ctk.CTk):
             self.smtp_username_entry.delete(0, "end")
             self.smtp_username_entry.insert(0, sender)
 
+    def _show_provider_guide(self) -> None:
+        provider = self._current_provider()
+        guide = provider_guide(provider)
+        if self._guide_window is not None:
+            try:
+                self._guide_window.destroy()
+            except Exception:
+                pass
+            self._guide_window = None
+
+        window = ctk.CTkToplevel(self)
+        self._guide_window = window
+        window.title(guide["title"])
+        window.geometry("760x680")
+        window.minsize(640, 520)
+        window.configure(fg_color=COLORS["bg"])
+        window.transient(self)
+
+        def _make_modal() -> None:
+            if not window.winfo_exists():
+                return
+            try:
+                window.lift()
+                window.focus_force()
+                window.grab_set()
+            except tk.TclError:
+                window.after(80, _make_modal)
+
+        window.after(80, _make_modal)
+
+        header = ctk.CTkFrame(window, fg_color="transparent")
+        header.pack(fill="x", padx=24, pady=(20, 8))
+        ctk.CTkLabel(
+            header,
+            text=guide["title"],
+            font=ctk.CTkFont(family="Segoe UI", size=22, weight="bold"),
+            text_color=COLORS["text"],
+            anchor="w",
+        ).pack(fill="x")
+        ctk.CTkLabel(
+            header,
+            text=guide["intro"],
+            font=ctk.CTkFont(family="Segoe UI", size=13),
+            text_color=COLORS["muted"],
+            anchor="w",
+            justify="left",
+            wraplength=700,
+        ).pack(fill="x", pady=(8, 0))
+
+        body = ctk.CTkTextbox(
+            window,
+            corner_radius=12,
+            fg_color=COLORS["surface"],
+            border_color=COLORS["border"],
+            border_width=1,
+            text_color=COLORS["text"],
+            font=ctk.CTkFont(family="Segoe UI", size=13),
+            wrap="word",
+        )
+        body.pack(fill="both", expand=True, padx=24, pady=(8, 12))
+        body.insert("1.0", format_provider_guide(provider))
+        body.configure(state="disabled")
+
+        ctk.CTkButton(
+            window,
+            text="Close",
+            width=120,
+            height=40,
+            corner_radius=10,
+            fg_color=COLORS["accent"],
+            hover_color=COLORS["accent_hover"],
+            command=lambda: _on_close(),
+        ).pack(pady=(0, 20))
+
+        def _on_close() -> None:
+            self._guide_window = None
+            if window.winfo_exists():
+                window.destroy()
+
+        window.protocol("WM_DELETE_WINDOW", _on_close)
+
     def _on_provider_changed(self, _label: str | None = None) -> None:
         if self._loading_session:
             provider = self._current_provider()
             defaults = apply_provider_defaults(provider, self.sender_entry.get().strip())
             self.password_label.configure(text=defaults["password_label"])
-            self.provider_help.configure(text=defaults["help"])
+            self.provider_help.configure(
+                text=defaults["help"] + " Click How to get these settings for the full steps."
+            )
             return
         self._apply_provider_to_form(self._current_provider(), fill_host=True)
+        self._show_provider_guide()
 
     def _on_sender_focus_out(self, _event=None) -> None:
         if self._loading_session:
@@ -1394,7 +1521,7 @@ class MailSenderApp(ctk.CTk):
             return
         guessed = guess_provider_from_email(sender)
         current = self._current_provider()
-        if guessed and current in {"gmail", "outlook", "yahoo"} and guessed != current:
+        if guessed and guessed in ALLOWED_PROVIDERS and current in ALLOWED_PROVIDERS and guessed != current:
             self.provider_menu.set(provider_label(guessed))
             self._apply_provider_to_form(guessed, fill_host=True)
             return
@@ -1445,9 +1572,10 @@ class MailSenderApp(ctk.CTk):
                     encryption=settings["encryption"],
                     verify_ssl=settings["verify_ssl"],
                 )
-                self.after(0, lambda: self._finish_smtp_test(True, message))
+                self.after(0, lambda msg=message: self._finish_smtp_test(True, msg))
             except Exception as exc:
-                self.after(0, lambda: self._finish_smtp_test(False, str(exc)))
+                error_text = str(exc)
+                self.after(0, lambda msg=error_text: self._finish_smtp_test(False, msg))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -1792,12 +1920,24 @@ class MailSenderApp(ctk.CTk):
                 command=lambda p=path: self._remove_attachment(p),
             ).pack(side="right")
 
+    def _wait_seconds_text(self) -> str:
+        return (self.wait_seconds_entry.get() or "").strip() or "1"
+
+    def _parse_wait_seconds(self) -> float:
+        value = float(self._wait_seconds_text())
+        if value < 0:
+            raise ValueError("Wait must be 0 or more seconds.")
+        if value > 3600:
+            raise ValueError("Wait cannot be more than 3600 seconds.")
+        return value
+
     def _save_campaign(self) -> None:
         self.session.update_section(
             "campaign",
             {
                 "sent": self.sent_recipients,
                 "failed": self.failed_recipients,
+                "wait_seconds": self._wait_seconds_text(),
             },
         )
         self.session.save_section("campaign")
@@ -1809,6 +1949,7 @@ class MailSenderApp(ctk.CTk):
             {
                 "sent": self.sent_recipients,
                 "failed": self.failed_recipients,
+                "wait_seconds": self._wait_seconds_text(),
             },
         )
         self.session.save_section("campaign")
@@ -1817,21 +1958,19 @@ class MailSenderApp(ctk.CTk):
         self._loading_session = True
         try:
             account = self.session.get_section("account")
-            provider = account.get("provider") or "gmail"
-            if provider not in {
-                "gmail",
-                "google_workspace",
-                "outlook",
-                "yahoo",
-                "hostinger",
-                "cpanel",
-                "custom",
-            }:
-                provider = "gmail"
+            saved_provider = account.get("provider") or DEFAULT_PROVIDER
+            provider = saved_provider if saved_provider in ALLOWED_PROVIDERS else DEFAULT_PROVIDER
             self.provider_menu.set(provider_label(provider))
             defaults = apply_provider_defaults(provider, account.get("sender") or "")
+            if saved_provider not in ALLOWED_PROVIDERS:
+                account = dict(account)
+                account["smtp_host"] = defaults["smtp_host"]
+                account["smtp_port"] = str(defaults["smtp_port"])
+                account["encryption"] = defaults["encryption"]
             self.password_label.configure(text=defaults["password_label"])
-            self.provider_help.configure(text=defaults["help"])
+            self.provider_help.configure(
+                text=defaults["help"] + " Click How to get these settings for the full steps."
+            )
             if account.get("sender"):
                 self.sender_entry.insert(0, account["sender"])
             if account.get("from_name"):
@@ -1924,6 +2063,9 @@ class MailSenderApp(ctk.CTk):
         campaign = self.session.get_section("campaign")
         self.sent_recipients = list(campaign.get("sent", []))
         self.failed_recipients = list(campaign.get("failed", []))
+        wait_seconds = str(campaign.get("wait_seconds") or "1")
+        self.wait_seconds_entry.delete(0, "end")
+        self.wait_seconds_entry.insert(0, wait_seconds)
 
         self._update_recipient_preview()
         pending = self._pending_recipients()
@@ -2134,6 +2276,11 @@ class MailSenderApp(ctk.CTk):
         except ValueError:
             return False, "SMTP port must be a number."
 
+        try:
+            self._parse_wait_seconds()
+        except ValueError:
+            return False, "Wait between emails must be a number of seconds, from 0 to 3600."
+
         return True, ""
 
     def _start_sending(self) -> None:
@@ -2204,7 +2351,8 @@ class MailSenderApp(ctk.CTk):
         if not messagebox.askyesno(
             "Confirm Send",
             f"Send to {len(pending)} pending recipient(s)?\n"
-            f"({len(self.sent_recipients)} already sent will be skipped)"
+            f"({len(self.sent_recipients)} already sent will be skipped)\n"
+            f"Wait between emails: {self._parse_wait_seconds():g} second(s)"
             f"{extra_text}",
         ):
             return
@@ -2240,6 +2388,7 @@ class MailSenderApp(ctk.CTk):
         attachments = list(self.attachment_paths)
         account = self._account_settings()
         subject = self.subject_entry.get().strip()
+        wait_seconds = self._parse_wait_seconds()
 
         self._append_log(
             f"Preparing message ({len(body_plain)} plain chars, "
@@ -2251,6 +2400,7 @@ class MailSenderApp(ctk.CTk):
             f"Mailbox: {account['sender']} via {account['smtp_host']}:{account['smtp_port']} "
             f"({account['encryption']})."
         )
+        self._append_log(f"Wait between emails: {wait_seconds:g} second(s).")
 
         thread = threading.Thread(
             target=self._send_worker,
@@ -2264,6 +2414,7 @@ class MailSenderApp(ctk.CTk):
                 inline_images,
                 account,
                 subject,
+                wait_seconds,
             ),
             daemon=True,
         )
@@ -2286,6 +2437,7 @@ class MailSenderApp(ctk.CTk):
         inline_images: dict[str, str],
         settings: dict,
         subject: str,
+        wait_seconds: float,
     ) -> None:
         sender = settings["sender"]
         app_password = settings["app_password"]
@@ -2316,6 +2468,7 @@ class MailSenderApp(ctk.CTk):
             reply_to=settings["reply_to"],
             verify_ssl=settings["verify_ssl"],
             provider=settings["provider"],
+            delay_seconds=wait_seconds,
         )
 
         self.after(0, lambda: self._finish_sending(sent, failed))

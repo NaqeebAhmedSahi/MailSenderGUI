@@ -3,6 +3,11 @@ data/
 __pycache__/
 build/
 dist/
+MailFlowEmail.exe
+MailFlowEmail.msi
+MailFlowEmail.zip
+MailFlowPro.exe
+MailFlowPro.zip
 
 # Credentials / saved settings - never commit
 mailflow_settings_IMPORT.json

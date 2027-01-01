@@ -21,7 +21,7 @@ def main() -> int:
     py = sys.executable
     system = platform.system()
 
-    print(f"Building on {system} ({platform.machine()})")
+    print(f"Building MailFlow Email on {system} ({platform.machine()})")
     print(f"Python: {sys.version.split()[0]}")
     print()
 
@@ -32,14 +32,18 @@ def main() -> int:
     if system == "Windows":
         print("Build complete:")
         print(r"  CLI: dist\mail-sender.exe")
-        print(r"  GUI: dist\mail-sender-gui.exe")
+        print(r"  GUI: dist\MailFlowEmail.exe")
+        print()
+        print("Next: BUILD_MSI.bat  ->  dist\\MailFlowEmail.msi")
         print()
         print("Session data is stored at:")
         print(r"  %USERPROFILE%\.mailflow-pro\session.json")
     else:
         print("Build complete:")
         print("  CLI: dist/mail-sender")
-        print("  GUI: dist/mail-sender-gui")
+        print("  GUI: dist/MailFlowEmail")
+        print()
+        print("Windows EXE/MSI files must be built on Windows with BUILD_EXE.bat and BUILD_MSI.bat.")
         print()
         print("Session data is stored at:")
         print("  ~/.mailflow-pro/session.json")

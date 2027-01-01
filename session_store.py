@@ -57,6 +57,7 @@ def _empty_session() -> dict[str, Any]:
         "campaign": {
             "sent": [],
             "failed": [],
+            "wait_seconds": "1",
         },
     }
 

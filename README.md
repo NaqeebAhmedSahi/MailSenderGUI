@@ -1,6 +1,8 @@
-# Excel Bulk Mail Sender
+# MailFlow Email
 
-Send emails one by one to addresses stored in an Excel (`.xlsx`) file. Available as a **premium GUI app** or a **CLI script**.
+Send emails one by one to addresses stored in an Excel (`.xlsx`) file. This app is only for **personal mailboxes**: Gmail, Google Workspace, Outlook, and Yahoo.
+
+For Hostinger, cPanel, Plesk, DirectAdmin, and other domain panels, use the separate **MailFlow Domain** app in `/home/dev/WorkSpace/mailautomation-domain`. Both apps can run at the same time.
 
 Multiple emails in a single cell (comma-separated) are treated as separate recipients.
 
@@ -9,9 +11,9 @@ Multiple emails in a single cell (comma-separated) are treated as separate recip
 - Python 3.9+ (64-bit recommended on Windows)
 - **Linux GUI:** install Tkinter first: `sudo apt install python3-tk`
 - **Windows:** Tkinter is included with the standard Python installer from [python.org](https://www.python.org/downloads/)
-- Gmail / Google Workspace, or a domain mailbox from Hostinger hPanel, cPanel, or any other hosting panel
+- Gmail, Google Workspace, Outlook, or Yahoo
 - For Gmail: use an [App Password](https://support.google.com/accounts/answer/185833), not your normal login password
-- For hosted domain mail: use the mailbox password from the hosting panel, plus the SMTP host/port shown there
+- Domain mailboxes belong in the separate MailFlow Domain app
 
 ## Excel format
 
@@ -43,6 +45,14 @@ pip install -r requirements.txt
 python mail_sender_gui.py
 ```
 
+The window title is **MailFlow Email — Gmail, Outlook, Yahoo**. Domain campaigns use the other app:
+
+```bash
+cd /home/dev/WorkSpace/mailautomation-domain
+source .venv/bin/activate
+python mail_sender_gui.py
+```
+
 **Windows GUI:**
 ```powershell
 cd C:\path\to\mailautomation
@@ -54,10 +64,12 @@ python mail_sender_gui.py
 
 ### GUI features
 
-- Mailbox connection for Gmail and hosted domain email (Hostinger, cPanel, custom SMTP)
+- Mailbox connection for Gmail and hosted domain email (Hostinger, cPanel, Plesk, DirectAdmin, custom SMTP)
 - Provider presets that fill SMTP host, port, and encryption
+- **How to get these settings** opens a guide for the selected mailbox type
 - Test Connection button before a campaign starts
 - Optional From name and Reply-To
+- Wait between emails, in seconds
 - Excel file browser with column selector
 - HTML email editor (Visual / HTML Source / Preview)
 - Save button on every section + auto-load on startup
@@ -68,12 +80,17 @@ python mail_sender_gui.py
 
 **Linux / macOS:**
 ```bash
-./dist/mail-sender-gui
+./dist/MailFlowEmail
 ```
 
 **Windows:**
 ```powershell
-dist\mail-sender-gui.exe
+dist\MailFlowEmail.exe
+```
+
+**Windows MSI (reusable installer):**
+```powershell
+msiexec /i MailFlowEmail.msi
 ```
 
 ---
@@ -89,8 +106,11 @@ dist\mail-sender-gui.exe
 5. Run:
 
 ```bat
-build.bat
+BUILD_EXE.bat
+BUILD_MSI.bat
 ```
+
+`BUILD_MSI.bat` needs [WiX Toolset 3.14](https://github.com/wixtoolset/wix3/releases).
 
 Or step by step:
 
@@ -106,7 +126,8 @@ python build.py
 **Output:**
 ```text
 dist\mail-sender.exe       # CLI
-dist\mail-sender-gui.exe   # GUI (no console window)
+dist\MailFlowEmail.exe     # GUI (no console window)
+dist\MailFlowEmail.msi     # reusable Windows installer
 ```
 
 **Session data on Windows** (saved settings + send progress):
@@ -133,16 +154,20 @@ python build.py
 **Output:**
 ```text
 dist/mail-sender       # CLI
-dist/mail-sender-gui   # GUI
+dist/MailFlowEmail     # GUI
 ```
 
 ### Build files
 
 | File | Purpose |
 |------|---------|
+| `BUILD_EXE.bat` | Reusable Windows EXE build |
+| `BUILD_MSI.bat` | Reusable Windows MSI build |
 | `build.bat` | One-click Windows build |
 | `build.sh` | Linux/macOS build |
 | `build.py` | Cross-platform build script (used by both) |
+| `build_msi.py` | Builds the MSI from the EXE |
+| `installer/MailFlowEmail.wxs` | WiX source; keep the UpgradeCode when rebuilding |
 | `mail-sender.spec` | PyInstaller config for CLI |
 | `mail-sender-gui.spec` | PyInstaller config for GUI |
 
@@ -183,7 +208,11 @@ Pick the mailbox type in the GUI. The app fills the usual host, port, and encryp
 | Yahoo | `smtp.mail.yahoo.com` | `587` | STARTTLS | Yahoo app password |
 | Hostinger (hPanel) | `smtp.hostinger.com` | `465` | SSL | Mailbox password |
 | cPanel / domain hosting | `mail.yourdomain.com` | `465` | SSL | Mailbox password |
+| Plesk panel | `mail.yourdomain.com` | `587` | STARTTLS | Mailbox password |
+| DirectAdmin panel | `mail.yourdomain.com` | `465` | SSL | Mailbox password |
 | Any other hosting | Copy from the panel | `465` or `587` | SSL or STARTTLS | Mailbox password |
+
+In the GUI, select a mailbox type or click **How to get these settings**. The guide shows where to find Sender Email, From Name, SMTP Username, password, host, port, and encryption for that panel.
 
 ### Hostinger hPanel
 

@@ -6,12 +6,17 @@ import smtplib
 import unittest
 from unittest.mock import MagicMock, patch
 
-from mail_core import create_message, send_email
+from mail_core import _wait_between_emails, create_message, send_email
 from smtp_settings import (
+    ALLOWED_PROVIDERS,
+    PROVIDERS,
     apply_provider_defaults,
+    provider_choices,
+    format_provider_guide,
     guess_provider_from_email,
     mail_host_for_domain,
     normalize_password,
+    provider_guide,
     resolve_encryption,
     smtp_connection,
     test_smtp_login,
@@ -50,6 +55,33 @@ class ProviderPresetTests(unittest.TestCase):
     def test_gmail_password_strips_spaces_and_newlines(self):
         self.assertEqual(normalize_password("abcd efgh ijkl mnop\n", "gmail"), "abcdefghijklmnop")
         self.assertEqual(normalize_password(" mailbox-secret \n", "cpanel"), "mailbox-secret")
+
+    def test_email_app_hides_domain_panels(self):
+        labels = provider_choices()
+        self.assertIn("Gmail", labels)
+        self.assertNotIn("Hostinger (hPanel)", labels)
+        self.assertNotIn("cPanel / domain hosting", labels)
+        self.assertEqual(tuple(ALLOWED_PROVIDERS), ("gmail", "google_workspace", "outlook", "yahoo"))
+
+    def test_every_provider_has_setup_guide(self):
+        for key in PROVIDERS:
+            guide = provider_guide(key)
+            text = format_provider_guide(key)
+            self.assertTrue(guide["steps"])
+            self.assertIn("SMTP Host", text)
+            self.assertIn("SMTP Username", text)
+            self.assertIn("Where to get it:", text)
+
+
+class WaitIntervalTests(unittest.TestCase):
+    def test_wait_stops_early(self):
+        stopped = {"value": False}
+
+        def should_stop():
+            return stopped["value"]
+
+        stopped["value"] = True
+        _wait_between_emails(5, should_stop)
 
 
 class MessageHeaderTests(unittest.TestCase):
