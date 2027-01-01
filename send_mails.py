@@ -2,7 +2,6 @@
 """Send emails to recipients listed in an Excel column (CLI)."""
 
 import getpass
-import smtplib
 import sys
 from pathlib import Path
 
@@ -16,6 +15,13 @@ from mail_core import (
     load_workbook,
     send_bulk_emails,
     split_emails,
+)
+from smtp_settings import (
+    PROVIDERS,
+    apply_provider_defaults,
+    normalize_password,
+    provider_label,
+    test_smtp_login,
 )
 
 
@@ -58,16 +64,72 @@ def choose_column(columns: list[str]) -> int:
         print("Invalid column. Choose a number or exact name from the list above.")
 
 
+def choose_provider() -> str:
+    keys = list(PROVIDERS.keys())
+    print("\nMailbox type:")
+    for index, key in enumerate(keys, start=1):
+        print(f"  {index}. {provider_label(key)}")
+    while True:
+        choice = prompt("Choose mailbox type [1]: ", required=False) or "1"
+        if choice.isdigit() and 1 <= int(choice) <= len(keys):
+            return keys[int(choice) - 1]
+        print("Invalid choice.")
+
+
 def main() -> int:
     print("=" * 60)
     print("Excel Bulk Mail Sender")
     print("=" * 60)
 
+    provider = choose_provider()
     sender = prompt("\nSender email address: ")
-    app_password = getpass.getpass("App password: ")
-    if not app_password:
-        print("App password is required.")
+    from_name = prompt("From name (optional): ", required=False)
+    reply_to = prompt("Reply-To email (optional): ", required=False)
+    if reply_to and not is_valid_email(reply_to):
+        print("Reply-To email is not valid.")
         return 1
+
+    defaults = apply_provider_defaults(provider, sender)
+    print(f"\n{defaults['help']}")
+    username = prompt(
+        f"SMTP username [{sender}]: ",
+        required=False,
+    ) or sender
+    password_label = defaults["password_label"]
+    app_password = getpass.getpass(f"{password_label}: ")
+    if not app_password:
+        print("Mailbox password is required.")
+        return 1
+    app_password = normalize_password(app_password, provider)
+
+    default_host = defaults["smtp_host"] or DEFAULT_SMTP_HOST
+    default_port = defaults["smtp_port"] or DEFAULT_SMTP_PORT
+    smtp_host = prompt(f"SMTP host [{default_host}]: ", required=False) or default_host
+    smtp_port_text = prompt(f"SMTP port [{default_port}]: ", required=False) or str(default_port)
+    try:
+        smtp_port = int(smtp_port_text)
+    except ValueError:
+        print("SMTP port must be a number.")
+        return 1
+    encryption = prompt(
+        f"Encryption auto/ssl/starttls/none [{defaults['encryption']}]: ",
+        required=False,
+    ) or defaults["encryption"]
+    verify_ssl = prompt_yes_no("Verify SSL certificate?", default=True)
+
+    if prompt_yes_no("Test SMTP connection now?", default=True):
+        try:
+            print(test_smtp_login(
+                host=smtp_host,
+                port=smtp_port,
+                username=username,
+                password=app_password,
+                encryption=encryption,
+                verify_ssl=verify_ssl,
+            ))
+        except Exception as exc:
+            print(f"Connection failed: {exc}")
+            return 1
 
     excel_path = Path(prompt("Path to Excel file (.xlsx): "))
     subject = prompt("Email subject: ")
@@ -109,14 +171,6 @@ def main() -> int:
             sig_lines.append(line)
         signature = "\n".join(sig_lines).strip()
 
-    smtp_host = prompt(f"SMTP host [{DEFAULT_SMTP_HOST}]: ", required=False) or DEFAULT_SMTP_HOST
-    smtp_port_text = prompt(f"SMTP port [{DEFAULT_SMTP_PORT}]: ", required=False) or str(DEFAULT_SMTP_PORT)
-    try:
-        smtp_port = int(smtp_port_text)
-    except ValueError:
-        print("SMTP port must be a number.")
-        return 1
-
     try:
         workbook = load_workbook(excel_path)
         sheet = workbook.active
@@ -153,7 +207,7 @@ def main() -> int:
             print(f"[{current}/{total}] Sending to {recipient}... FAILED")
         elif status == "auth_failed":
             print(f"[{current}/{total}] Sending to {recipient}... FAILED")
-            print("\nAuthentication failed. Check your email and app password.")
+            print("\nAuthentication failed. Check email, SMTP username, and mailbox password.")
 
     body_plain = body
     body_html = None
@@ -173,6 +227,12 @@ def main() -> int:
         bcc=bcc,
         attachments=attachments,
         on_progress=on_progress,
+        smtp_username=username,
+        encryption=encryption,
+        from_name=from_name,
+        reply_to=reply_to,
+        verify_ssl=verify_ssl,
+        provider=provider,
     )
 
     print("\n" + "=" * 60)

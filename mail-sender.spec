@@ -10,6 +10,7 @@ a = Analysis(
     datas=[],
     hiddenimports=[
         "mail_core",
+        "smtp_settings",
         "openpyxl",
         "openpyxl.cell._writer",
     ],

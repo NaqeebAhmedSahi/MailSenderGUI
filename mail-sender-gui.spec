@@ -16,6 +16,7 @@ hiddenimports = (
         "mail_core",
         "html_editor",
         "session_store",
+        "smtp_settings",
         "tkinter",
         "tkinter.filedialog",
         "tkinter.messagebox",

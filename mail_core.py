@@ -12,21 +12,30 @@ from email.mime.base import MIMEBase
 from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import formataddr
 from email import encoders
 from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 import openpyxl
 
+from smtp_settings import (
+    DEFAULT_SMTP_HOST,
+    DEFAULT_SMTP_PORT,
+    envelope_sender,
+    normalize_password,
+    smtp_connection,
+    smtp_login_username,
+)
+
 EMAIL_PATTERN = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
-SIGNATURE_IMAGE_CID = "mailflow-signature"
+# "@" form like Gmail/Outlook use; some clients ignore bare IDs.
+SIGNATURE_IMAGE_CID = "signature-logo@mailflow"
 # Placeholder put in the body where the user dropped the signature block.
 SIGNATURE_MARKER = "{{SIGNATURE}}"
 # Placeholder inside the signature where the logo image goes.
 LOGO_MARKER = "{{LOGO}}"
 
-DEFAULT_SMTP_HOST = "smtp.gmail.com"
-DEFAULT_SMTP_PORT = 587
 SEND_DELAY_SECONDS = 1.0
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
@@ -261,20 +270,31 @@ def _attach_file(message: MIMEMultipart, path: Path) -> None:
     message.attach(part)
 
 
+_IMAGE_SUBTYPES = {
+    ".png": "png",
+    ".jpg": "jpeg",
+    ".jpeg": "jpeg",
+    ".gif": "gif",
+    ".webp": "webp",
+    ".bmp": "bmp",
+}
+
+
 def _inline_image(path: Path, content_id: str) -> MIMEImage | MIMEBase:
     if not path.exists() or not path.is_file():
         raise FileNotFoundError(f"Inline image not found: {path}")
 
-    mime_type, _encoding = mimetypes.guess_type(str(path))
-    if not mime_type or not mime_type.startswith("image/"):
-        mime_type = "image/png"
-    subtype = mime_type.split("/", 1)[1]
+    # Pick the type from the extension: on some Windows PCs the registry makes
+    # mimetypes report "image/x-png", which Gmail won't show inline.
+    subtype = _IMAGE_SUBTYPES.get(path.suffix.lower(), "png")
 
     with path.open("rb") as handle:
         payload = handle.read()
 
     part = MIMEImage(payload, _subtype=subtype)
     part.add_header("Content-ID", f"<{content_id}>")
+    # Gmail matches inline parts by this header (it sets it on its own mail).
+    part.add_header("X-Attachment-Id", content_id)
     part.add_header("Content-Disposition", "inline", filename=path.name)
     return part
 
@@ -284,13 +304,18 @@ def _build_body_part(
     body_html: str | None,
     inline_images: Mapping[str, str | Path] | None,
 ) -> MIMEMultipart:
-    """Build a Gmail-friendly body tree.
+    """Build the body tree.
 
-    Preferred shape:
-      multipart/alternative
-        text/plain
-        [multipart/related: text/html + inline images]
-        OR text/html alone
+    With inline images (the layout Gmail itself sends):
+      multipart/related
+        multipart/alternative
+          text/plain
+          text/html
+        image/... (inline, Content-ID)
+    Without images: multipart/alternative (text/plain + text/html).
+
+    Nesting related *inside* alternative made the Gmail app show the logo as
+    a separate attachment once real attachments were added.
     """
     plain = body_plain or ""
     html = (body_html or "").strip()
@@ -307,17 +332,18 @@ def _build_body_part(
 
     alternative = MIMEMultipart("alternative")
     alternative.attach(MIMEText(plain, "plain", "utf-8"))
-
-    if images and html:
-        related = MIMEMultipart("related")
-        related.attach(MIMEText(html, "html", "utf-8"))
-        for content_id, path in images.items():
-            related.attach(_inline_image(path, content_id))
-        alternative.attach(related)
-    elif html:
+    if html:
         alternative.attach(MIMEText(html, "html", "utf-8"))
 
-    return alternative
+    used = {cid: path for cid, path in images.items() if f"cid:{cid}" in html}
+    if not used:
+        return alternative
+
+    related = MIMEMultipart("related", type="multipart/alternative")
+    related.attach(alternative)
+    for content_id, path in used.items():
+        related.attach(_inline_image(path, content_id))
+    return related
 
 
 def create_message(
@@ -330,6 +356,8 @@ def create_message(
     bcc: Sequence[str] | None = None,
     attachments: Sequence[str | Path] | None = None,
     inline_images: Mapping[str, str | Path] | None = None,
+    from_name: str = "",
+    reply_to: str = "",
 ) -> MIMEMultipart:
     cc_list = [email.strip() for email in (cc or []) if email and email.strip()]
     attachment_paths = [Path(path) for path in (attachments or [])]
@@ -343,9 +371,13 @@ def create_message(
     else:
         message = body_part
 
-    message["From"] = sender
+    display_name = (from_name or "").strip()
+    message["From"] = formataddr((display_name, sender)) if display_name else sender
     message["To"] = recipient
     message["Subject"] = subject
+    reply = (reply_to or "").strip()
+    if reply:
+        message["Reply-To"] = reply
     if cc_list:
         message["Cc"] = ", ".join(cc_list)
     # BCC intentionally omitted from headers; included only in SMTP envelope.
@@ -375,6 +407,12 @@ def send_email(
     bcc: Sequence[str] | None = None,
     attachments: Sequence[str | Path] | None = None,
     inline_images: Mapping[str, str | Path] | None = None,
+    smtp_username: str | None = None,
+    encryption: str = "auto",
+    from_name: str = "",
+    reply_to: str = "",
+    verify_ssl: bool = True,
+    provider: str = "",
 ) -> None:
     message = create_message(
         sender,
@@ -386,15 +424,21 @@ def send_email(
         bcc=bcc,
         attachments=attachments,
         inline_images=inline_images,
+        from_name=from_name,
+        reply_to=reply_to,
     )
-    password = (app_password or "").strip()
-    with smtplib.SMTP(smtp_host, smtp_port, timeout=30) as server:
-        server.ehlo()
-        server.starttls()
-        server.ehlo()
-        server.login(sender, password)
+    password = normalize_password(app_password, provider)
+    username = smtp_login_username(sender, smtp_username)
+    mail_from = envelope_sender(sender)
+    with smtp_connection(
+        smtp_host,
+        int(smtp_port),
+        encryption,
+        verify_ssl=verify_ssl,
+    ) as server:
+        server.login(username, password)
         server.sendmail(
-            sender,
+            mail_from,
             envelope_recipients(recipient, cc=cc, bcc=bcc),
             message.as_bytes(),
         )
@@ -417,6 +461,12 @@ def send_bulk_emails(
     on_progress: Callable[[int, int, str, str], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
     delay_seconds: float = SEND_DELAY_SECONDS,
+    smtp_username: str | None = None,
+    encryption: str = "auto",
+    from_name: str = "",
+    reply_to: str = "",
+    verify_ssl: bool = True,
+    provider: str = "",
 ) -> tuple[int, int]:
     sent = 0
     failed = 0
@@ -441,6 +491,12 @@ def send_bulk_emails(
                 bcc=bcc,
                 attachments=attachments,
                 inline_images=inline_images,
+                smtp_username=smtp_username,
+                encryption=encryption,
+                from_name=from_name,
+                reply_to=reply_to,
+                verify_ssl=verify_ssl,
+                provider=provider,
             )
             sent += 1
             status = "sent"

@@ -35,6 +35,17 @@ from mail_core import (
     load_workbook,
     send_bulk_emails,
 )
+from smtp_settings import (
+    apply_provider_defaults,
+    get_provider,
+    guess_provider_from_email,
+    normalize_password,
+    provider_choices,
+    provider_key_from_label,
+    provider_label,
+    smtp_login_username,
+    test_smtp_login,
+)
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
@@ -529,6 +540,8 @@ class MailSenderApp(ctk.CTk):
         self._stop_requested = False
         self._sending = False
         self._closing = False
+        self._testing_smtp = False
+        self._loading_session = False
         self._scroll_cleanup = None
         self.session = SessionStore()
 
@@ -736,20 +749,81 @@ class MailSenderApp(ctk.CTk):
         card = Card(
             parent,
             title="Mailbox Connection",
-            subtitle="Use your email and app password. Gmail users need an App Password.",
+            subtitle="Connect Gmail, or a domain mailbox from Hostinger, cPanel, or any other hosting panel.",
             on_save=self._save_account,
         )
         card.grid(row=row, column=0, sticky="ew", pady=(0, 16))
         card.grid_columnconfigure((0, 1), weight=1)
 
+        provider_row = ctk.CTkFrame(card.body, fg_color="transparent")
+        provider_row.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        provider_row.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            provider_row,
+            text="Mailbox type",
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            text_color=COLORS["muted"],
+            anchor="w",
+        ).grid(row=0, column=0, sticky="w", pady=(0, 6))
+
+        self.provider_menu = ctk.CTkOptionMenu(
+            provider_row,
+            values=provider_choices(),
+            height=42,
+            corner_radius=10,
+            fg_color=COLORS["surface_alt"],
+            button_color=COLORS["accent"],
+            button_hover_color=COLORS["accent_hover"],
+            dropdown_fg_color=COLORS["surface"],
+            command=self._on_provider_changed,
+        )
+        self.provider_menu.grid(row=1, column=0, sticky="ew")
+        self.provider_menu.set(provider_label("gmail"))
+
+        self.provider_help = ctk.CTkLabel(
+            card.body,
+            text=get_provider("gmail")["help"],
+            font=ctk.CTkFont(family="Segoe UI", size=12),
+            text_color=COLORS["muted"],
+            anchor="w",
+            justify="left",
+            wraplength=820,
+        )
+        self.provider_help.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+
         left = ctk.CTkFrame(card.body, fg_color="transparent")
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        left.grid(row=2, column=0, sticky="nsew", padx=(0, 12))
         right = ctk.CTkFrame(card.body, fg_color="transparent")
-        right.grid(row=0, column=1, sticky="nsew", padx=(12, 0))
+        right.grid(row=2, column=1, sticky="nsew", padx=(12, 0))
 
         self.sender_entry = self._labeled_entry(left, "Sender Email", "you@company.com")
-        self.password_entry = self._labeled_entry(
-            left, "App Password", "••••••••••••••••", show="•"
+        self.sender_entry.bind("<FocusOut>", self._on_sender_focus_out)
+        self.from_name_entry = self._labeled_entry(left, "From Name (optional)", "Your Company")
+        self.reply_to_entry = self._labeled_entry(left, "Reply-To (optional)", "sales@company.com")
+
+        self.password_label = ctk.CTkLabel(
+            left,
+            text="App Password",
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            text_color=COLORS["muted"],
+            anchor="w",
+        )
+        self.password_label.pack(fill="x", pady=(0, 6))
+        self.password_entry = ctk.CTkEntry(
+            left,
+            placeholder_text="••••••••••••••••",
+            height=42,
+            corner_radius=10,
+            border_color=COLORS["border"],
+            fg_color=COLORS["surface_alt"],
+            text_color=COLORS["text"],
+            show="•",
+        )
+        self.password_entry.pack(fill="x", pady=(0, 14))
+
+        self.smtp_username_entry = self._labeled_entry(
+            right, "SMTP Username", "usually the full email address"
         )
         self.smtp_host_entry = self._labeled_entry(
             right, "SMTP Host", DEFAULT_SMTP_HOST, default=DEFAULT_SMTP_HOST
@@ -757,6 +831,61 @@ class MailSenderApp(ctk.CTk):
         self.smtp_port_entry = self._labeled_entry(
             right, "SMTP Port", str(DEFAULT_SMTP_PORT), default=str(DEFAULT_SMTP_PORT)
         )
+
+        ctk.CTkLabel(
+            right,
+            text="Encryption",
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
+            text_color=COLORS["muted"],
+            anchor="w",
+        ).pack(fill="x", pady=(0, 6))
+        self.encryption_menu = ctk.CTkOptionMenu(
+            right,
+            values=["STARTTLS (587)", "SSL (465)", "Auto", "None"],
+            height=42,
+            corner_radius=10,
+            fg_color=COLORS["surface_alt"],
+            button_color=COLORS["accent"],
+            button_hover_color=COLORS["accent_hover"],
+            dropdown_fg_color=COLORS["surface"],
+        )
+        self.encryption_menu.pack(fill="x", pady=(0, 14))
+        self.encryption_menu.set("STARTTLS (587)")
+
+        self.verify_ssl_var = tk.BooleanVar(value=True)
+        self.verify_ssl_check = ctk.CTkCheckBox(
+            right,
+            text="Verify SSL certificate",
+            variable=self.verify_ssl_var,
+            text_color=COLORS["text"],
+            fg_color=COLORS["accent"],
+            hover_color=COLORS["accent_hover"],
+        )
+        self.verify_ssl_check.pack(anchor="w", pady=(0, 12))
+
+        action_row = ctk.CTkFrame(card.body, fg_color="transparent")
+        action_row.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+
+        self.test_smtp_button = ctk.CTkButton(
+            action_row,
+            text="Test Connection",
+            width=160,
+            height=40,
+            corner_radius=10,
+            fg_color=COLORS["accent"],
+            hover_color=COLORS["accent_hover"],
+            command=self._test_smtp_connection,
+        )
+        self.test_smtp_button.pack(side="left")
+
+        self.smtp_status_label = ctk.CTkLabel(
+            action_row,
+            text="Fill the mailbox details, then test the connection before sending.",
+            font=ctk.CTkFont(family="Segoe UI", size=12),
+            text_color=COLORS["muted"],
+            anchor="w",
+        )
+        self.smtp_status_label.pack(side="left", padx=(14, 0))
 
     def _build_recipients_card(self, parent, row: int) -> None:
         card = Card(
@@ -1186,19 +1315,154 @@ class MailSenderApp(ctk.CTk):
     def _pending_recipients(self) -> list[str]:
         return SessionStore.pending_recipients(self.recipients, self.sent_recipients)
 
+    def _encryption_value(self) -> str:
+        label = (self.encryption_menu.get() or "").strip().lower()
+        if label.startswith("ssl"):
+            return "ssl"
+        if label.startswith("starttls"):
+            return "starttls"
+        if label.startswith("none"):
+            return "none"
+        return "auto"
+
+    def _set_encryption_menu(self, encryption: str) -> None:
+        value = (encryption or "auto").strip().lower()
+        mapping = {
+            "ssl": "SSL (465)",
+            "starttls": "STARTTLS (587)",
+            "none": "None",
+            "auto": "Auto",
+        }
+        self.encryption_menu.set(mapping.get(value, "Auto"))
+
+    def _current_provider(self) -> str:
+        return provider_key_from_label(self.provider_menu.get())
+
+    def _account_settings(self) -> dict:
+        sender = self.sender_entry.get().strip()
+        provider = self._current_provider()
+        username = self.smtp_username_entry.get().strip() or sender
+        host = self.smtp_host_entry.get().strip()
+        if not host:
+            defaults = apply_provider_defaults(provider, sender)
+            host = defaults["smtp_host"] or DEFAULT_SMTP_HOST
+        port_text = self.smtp_port_entry.get().strip() or str(DEFAULT_SMTP_PORT)
+        return {
+            "provider": provider,
+            "sender": sender,
+            "from_name": self.from_name_entry.get().strip(),
+            "reply_to": self.reply_to_entry.get().strip(),
+            "smtp_username": username,
+            "app_password": self.password_entry.get(),
+            "smtp_host": host,
+            "smtp_port": port_text,
+            "encryption": self._encryption_value(),
+            "verify_ssl": bool(self.verify_ssl_var.get()),
+        }
+
+    def _apply_provider_to_form(self, provider: str, *, fill_host: bool = True) -> None:
+        sender = self.sender_entry.get().strip()
+        current_host = self.smtp_host_entry.get().strip()
+        defaults = apply_provider_defaults(provider, sender, keep_custom_host=current_host)
+        self.password_label.configure(text=defaults["password_label"])
+        self.provider_help.configure(text=defaults["help"])
+        if fill_host:
+            if defaults["smtp_host"]:
+                self.smtp_host_entry.delete(0, "end")
+                self.smtp_host_entry.insert(0, defaults["smtp_host"])
+            self.smtp_port_entry.delete(0, "end")
+            self.smtp_port_entry.insert(0, str(defaults["smtp_port"]))
+            self._set_encryption_menu(defaults["encryption"])
+        if sender and not self.smtp_username_entry.get().strip():
+            self.smtp_username_entry.delete(0, "end")
+            self.smtp_username_entry.insert(0, sender)
+
+    def _on_provider_changed(self, _label: str | None = None) -> None:
+        if self._loading_session:
+            provider = self._current_provider()
+            defaults = apply_provider_defaults(provider, self.sender_entry.get().strip())
+            self.password_label.configure(text=defaults["password_label"])
+            self.provider_help.configure(text=defaults["help"])
+            return
+        self._apply_provider_to_form(self._current_provider(), fill_host=True)
+
+    def _on_sender_focus_out(self, _event=None) -> None:
+        if self._loading_session:
+            return
+        sender = self.sender_entry.get().strip()
+        if not sender:
+            return
+        guessed = guess_provider_from_email(sender)
+        current = self._current_provider()
+        if guessed and current in {"gmail", "outlook", "yahoo"} and guessed != current:
+            self.provider_menu.set(provider_label(guessed))
+            self._apply_provider_to_form(guessed, fill_host=True)
+            return
+        if current == "cpanel":
+            self._apply_provider_to_form("cpanel", fill_host=True)
+        elif sender and not self.smtp_username_entry.get().strip():
+            self.smtp_username_entry.insert(0, sender)
+
     def _save_account(self, *, silent: bool = False) -> None:
-        self.session.update_section(
-            "account",
-            {
-                "sender": self.sender_entry.get().strip(),
-                "app_password": self.password_entry.get(),
-                "smtp_host": self.smtp_host_entry.get().strip() or DEFAULT_SMTP_HOST,
-                "smtp_port": self.smtp_port_entry.get().strip() or str(DEFAULT_SMTP_PORT),
-            },
-        )
+        self.session.update_section("account", self._account_settings())
         self.session.save_section("account")
         if not silent:
             messagebox.showinfo("Saved", "Mailbox settings saved.")
+
+    def _test_smtp_connection(self) -> None:
+        if self._testing_smtp or self._sending:
+            return
+        settings = self._account_settings()
+        if not settings["sender"]:
+            messagebox.showwarning("Incomplete Setup", "Sender email is required.")
+            return
+        if not is_valid_email(settings["sender"]):
+            messagebox.showwarning("Incomplete Setup", "Sender email is not valid.")
+            return
+        if not settings["app_password"]:
+            messagebox.showwarning("Incomplete Setup", "Mailbox password is required.")
+            return
+        try:
+            port = int(settings["smtp_port"])
+        except ValueError:
+            messagebox.showwarning("Incomplete Setup", "SMTP port must be a number.")
+            return
+        if settings["reply_to"] and not is_valid_email(settings["reply_to"]):
+            messagebox.showwarning("Incomplete Setup", "Reply-To email is not valid.")
+            return
+
+        self._testing_smtp = True
+        self.test_smtp_button.configure(state="disabled")
+        self.smtp_status_label.configure(text="Testing connection...", text_color=COLORS["muted"])
+
+        def worker() -> None:
+            try:
+                message = test_smtp_login(
+                    host=settings["smtp_host"],
+                    port=port,
+                    username=smtp_login_username(settings["sender"], settings["smtp_username"]),
+                    password=normalize_password(settings["app_password"], settings["provider"]),
+                    encryption=settings["encryption"],
+                    verify_ssl=settings["verify_ssl"],
+                )
+                self.after(0, lambda: self._finish_smtp_test(True, message))
+            except Exception as exc:
+                self.after(0, lambda: self._finish_smtp_test(False, str(exc)))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_smtp_test(self, ok: bool, message: str) -> None:
+        self._testing_smtp = False
+        if self._closing:
+            return
+        self.test_smtp_button.configure(state="normal")
+        if ok:
+            self.smtp_status_label.configure(text=message, text_color=COLORS["success"])
+            self._save_account(silent=True)
+            messagebox.showinfo("Connection OK", message)
+        else:
+            self.smtp_status_label.configure(text="Connection failed.", text_color=COLORS["danger"])
+            messagebox.showerror("Connection Failed", message)
 
     def _save_recipients(self, *, silent: bool = False) -> None:
         self.session.update_section(
@@ -1550,17 +1814,45 @@ class MailSenderApp(ctk.CTk):
         self.session.save_section("campaign")
 
     def _load_session(self) -> None:
-        account = self.session.get_section("account")
-        if account.get("sender"):
-            self.sender_entry.insert(0, account["sender"])
-        if account.get("app_password"):
-            self.password_entry.insert(0, account["app_password"])
-        if account.get("smtp_host"):
-            self.smtp_host_entry.delete(0, "end")
-            self.smtp_host_entry.insert(0, account["smtp_host"])
-        if account.get("smtp_port"):
-            self.smtp_port_entry.delete(0, "end")
-            self.smtp_port_entry.insert(0, str(account["smtp_port"]))
+        self._loading_session = True
+        try:
+            account = self.session.get_section("account")
+            provider = account.get("provider") or "gmail"
+            if provider not in {
+                "gmail",
+                "google_workspace",
+                "outlook",
+                "yahoo",
+                "hostinger",
+                "cpanel",
+                "custom",
+            }:
+                provider = "gmail"
+            self.provider_menu.set(provider_label(provider))
+            defaults = apply_provider_defaults(provider, account.get("sender") or "")
+            self.password_label.configure(text=defaults["password_label"])
+            self.provider_help.configure(text=defaults["help"])
+            if account.get("sender"):
+                self.sender_entry.insert(0, account["sender"])
+            if account.get("from_name"):
+                self.from_name_entry.insert(0, account["from_name"])
+            if account.get("reply_to"):
+                self.reply_to_entry.insert(0, account["reply_to"])
+            username = account.get("smtp_username") or account.get("sender") or ""
+            if username:
+                self.smtp_username_entry.insert(0, username)
+            if account.get("app_password"):
+                self.password_entry.insert(0, account["app_password"])
+            if account.get("smtp_host"):
+                self.smtp_host_entry.delete(0, "end")
+                self.smtp_host_entry.insert(0, account["smtp_host"])
+            if account.get("smtp_port"):
+                self.smtp_port_entry.delete(0, "end")
+                self.smtp_port_entry.insert(0, str(account["smtp_port"]))
+            self._set_encryption_menu(account.get("encryption") or defaults["encryption"])
+            self.verify_ssl_var.set(bool(account.get("verify_ssl", True)))
+        finally:
+            self._loading_session = False
 
         recipients = self.session.get_section("recipients")
         if recipients.get("excel_path"):
@@ -1817,8 +2109,15 @@ class MailSenderApp(ctk.CTk):
     def _validate_form(self) -> tuple[bool, str]:
         if not self.sender_entry.get().strip():
             return False, "Sender email is required."
+        if not is_valid_email(self.sender_entry.get().strip()):
+            return False, "Sender email is not valid."
         if not self.password_entry.get():
-            return False, "App password is required."
+            return False, "Mailbox password is required."
+        reply_to = self.reply_to_entry.get().strip()
+        if reply_to and not is_valid_email(reply_to):
+            return False, "Reply-To email is not valid."
+        if not self.smtp_host_entry.get().strip():
+            return False, "SMTP host is required."
         if not self.excel_path_var.get().strip():
             return False, "Please select an Excel file."
         if not self.recipients:
@@ -1939,6 +2238,8 @@ class MailSenderApp(ctk.CTk):
         cc = self.cc_input.get_emails()
         bcc = self.bcc_input.get_emails()
         attachments = list(self.attachment_paths)
+        account = self._account_settings()
+        subject = self.subject_entry.get().strip()
 
         self._append_log(
             f"Preparing message ({len(body_plain)} plain chars, "
@@ -1946,10 +2247,24 @@ class MailSenderApp(ctk.CTk):
             f"{len(inline_images)} inline image(s), "
             f"{len(attachments)} attachment(s))."
         )
+        self._append_log(
+            f"Mailbox: {account['sender']} via {account['smtp_host']}:{account['smtp_port']} "
+            f"({account['encryption']})."
+        )
 
         thread = threading.Thread(
             target=self._send_worker,
-            args=(body_html, body_plain, pending, cc, bcc, attachments, inline_images),
+            args=(
+                body_html,
+                body_plain,
+                pending,
+                cc,
+                bcc,
+                attachments,
+                inline_images,
+                account,
+                subject,
+            ),
             daemon=True,
         )
         thread.start()
@@ -1969,12 +2284,13 @@ class MailSenderApp(ctk.CTk):
         bcc: list[str],
         attachments: list[str],
         inline_images: dict[str, str],
+        settings: dict,
+        subject: str,
     ) -> None:
-        sender = self.sender_entry.get().strip()
-        app_password = self.password_entry.get()
-        subject = self.subject_entry.get().strip()
-        smtp_host = self.smtp_host_entry.get().strip() or DEFAULT_SMTP_HOST
-        smtp_port = int(self.smtp_port_entry.get().strip())
+        sender = settings["sender"]
+        app_password = settings["app_password"]
+        smtp_host = settings["smtp_host"] or DEFAULT_SMTP_HOST
+        smtp_port = int(settings["smtp_port"])
 
         def on_progress(current: int, total: int, recipient: str, status: str) -> None:
             self.after(0, lambda: self._handle_progress(current, total, recipient, status))
@@ -1994,6 +2310,12 @@ class MailSenderApp(ctk.CTk):
             inline_images=inline_images or None,
             on_progress=on_progress,
             should_stop=lambda: self._stop_requested,
+            smtp_username=settings["smtp_username"],
+            encryption=settings["encryption"],
+            from_name=settings["from_name"],
+            reply_to=settings["reply_to"],
+            verify_ssl=settings["verify_ssl"],
+            provider=settings["provider"],
         )
 
         self.after(0, lambda: self._finish_sending(sent, failed))
@@ -2031,7 +2353,9 @@ class MailSenderApp(ctk.CTk):
             self._append_log(f"[{current}/{total}] Failed for {recipient}")
         elif status == "auth_failed":
             self.status_label.configure(text="Authentication failed", text_color=COLORS["danger"])
-            self._append_log("Authentication failed. Check email and app password.")
+            self._append_log(
+                "Authentication failed. Check the email, SMTP username, and mailbox password."
+            )
         elif status == "sending":
             self.status_label.configure(
                 text=f"Sending {current} of {total}...",

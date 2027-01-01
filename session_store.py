@@ -24,10 +24,16 @@ def _session_path() -> Path:
 def _empty_session() -> dict[str, Any]:
     return {
         "account": {
+            "provider": "gmail",
             "sender": "",
+            "from_name": "",
+            "reply_to": "",
+            "smtp_username": "",
             "app_password": "",
             "smtp_host": "smtp.gmail.com",
             "smtp_port": "587",
+            "encryption": "starttls",
+            "verify_ssl": True,
         },
         "recipients": {
             "excel_path": "",

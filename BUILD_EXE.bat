@@ -23,6 +23,16 @@ if errorlevel 1 (
     exit /b 1
 )
 
+rem The old MailFlowPro.exe can't be replaced while it is running.
+:check_running
+tasklist /FI "IMAGENAME eq MailFlowPro.exe" 2>nul | find /I "MailFlowPro.exe" >nul
+if not errorlevel 1 (
+    echo  MailFlowPro.exe is open. Please CLOSE it ^(check the taskbar^),
+    echo  then press any key to continue.
+    pause >nul
+    goto :check_running
+)
+
 if not exist ".venv\Scripts\python.exe" (
     echo [1/4] Creating virtual environment...
     python -m venv .venv
@@ -41,8 +51,15 @@ echo [3/4] Building EXE (this takes a few minutes)...
 if errorlevel 1 goto :fail
 
 echo [4/4] Packaging...
+:copy_exe
 copy /y "dist\mail-sender-gui.exe" "MailFlowPro.exe" >nul
-if errorlevel 1 goto :fail
+if errorlevel 1 (
+    echo.
+    echo  Could not replace MailFlowPro.exe - it is probably still open.
+    echo  CLOSE MailFlowPro, then press any key to try again.
+    pause >nul
+    goto :copy_exe
+)
 if exist "MailFlowPro.zip" del /q "MailFlowPro.zip"
 powershell -NoProfile -Command "Compress-Archive -Path 'MailFlowPro.exe' -DestinationPath 'MailFlowPro.zip' -Force"
 

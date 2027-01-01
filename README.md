@@ -9,8 +9,9 @@ Multiple emails in a single cell (comma-separated) are treated as separate recip
 - Python 3.9+ (64-bit recommended on Windows)
 - **Linux GUI:** install Tkinter first: `sudo apt install python3-tk`
 - **Windows:** Tkinter is included with the standard Python installer from [python.org](https://www.python.org/downloads/)
-- Gmail or any SMTP provider that supports TLS
+- Gmail / Google Workspace, or a domain mailbox from Hostinger hPanel, cPanel, or any other hosting panel
 - For Gmail: use an [App Password](https://support.google.com/accounts/answer/185833), not your normal login password
+- For hosted domain mail: use the mailbox password from the hosting panel, plus the SMTP host/port shown there
 
 ## Excel format
 
@@ -32,17 +33,31 @@ Example:
 
 Professional desktop interface with sidebar navigation, HTML editor, session save/load, and send progress tracking.
 
+**Linux GUI (this PC):**
 ```bash
-cd mailautomation
+cd /home/dev/WorkSpace/mailautomation
+sudo apt install python3-tk
 python3 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+source .venv/bin/activate
+pip install -r requirements.txt
+python mail_sender_gui.py
+```
+
+**Windows GUI:**
+```powershell
+cd C:\path\to\mailautomation
+python -m venv .venv
+.venv\Scripts\activate
 pip install -r requirements.txt
 python mail_sender_gui.py
 ```
 
 ### GUI features
 
-- Mailbox connection panel (email, app password, SMTP host/port)
+- Mailbox connection for Gmail and hosted domain email (Hostinger, cPanel, custom SMTP)
+- Provider presets that fill SMTP host, port, and encryption
+- Test Connection button before a campaign starts
+- Optional From name and Reply-To
 - Excel file browser with column selector
 - HTML email editor (Visual / HTML Source / Preview)
 - Save button on every section + auto-load on startup
@@ -158,11 +173,45 @@ python send_mails.py
 
 ## SMTP settings
 
-| Provider | SMTP host | Port |
-|----------|-----------|------|
-| Gmail | `smtp.gmail.com` | `587` |
-| Outlook | `smtp-mail.outlook.com` | `587` |
-| Yahoo | `smtp.mail.yahoo.com` | `587` |
+Pick the mailbox type in the GUI. The app fills the usual host, port, and encryption. You can still edit them if your panel shows different values.
+
+| Mailbox type | SMTP host | Port | Encryption | Password |
+|--------------|-----------|------|------------|----------|
+| Gmail | `smtp.gmail.com` | `587` | STARTTLS | Google App Password |
+| Google Workspace | `smtp.gmail.com` | `587` | STARTTLS | Google App Password |
+| Outlook / Microsoft 365 | `smtp.office365.com` | `587` | STARTTLS | Password or app password |
+| Yahoo | `smtp.mail.yahoo.com` | `587` | STARTTLS | Yahoo app password |
+| Hostinger (hPanel) | `smtp.hostinger.com` | `465` | SSL | Mailbox password |
+| cPanel / domain hosting | `mail.yourdomain.com` | `465` | SSL | Mailbox password |
+| Any other hosting | Copy from the panel | `465` or `587` | SSL or STARTTLS | Mailbox password |
+
+### Hostinger hPanel
+
+1. Open **Emails** and select the domain mailbox.
+2. Open the mailbox configuration / connect apps page.
+3. In MailFlow Pro choose **Hostinger (hPanel)**.
+4. Enter the full email, mailbox password, and leave host as `smtp.hostinger.com`.
+5. Click **Test Connection**, then run the campaign.
+
+If port 465 is blocked, switch port to `587` and encryption to **STARTTLS**.
+
+### cPanel
+
+1. Open **Email Accounts**.
+2. Next to the mailbox, open **Connect Devices** or **Configure Mail Client**.
+3. Copy the outgoing server, usually `mail.yourdomain.com`.
+4. In MailFlow Pro choose **cPanel / domain hosting**.
+5. Enter the full email and mailbox password. The host is filled as `mail.yourdomain.com`.
+6. Click **Test Connection**, then run the campaign.
+
+### Any other panel (Plesk, DirectAdmin, GoDaddy, Namecheap, and similar)
+
+1. Open the email client / SMTP settings in that panel.
+2. Choose **Any other hosting / custom SMTP**.
+3. Paste SMTP host, port, encryption, username (usually the full email), and mailbox password.
+4. Click **Test Connection**, then run the campaign.
+
+Username is the full email address on almost every host.
 
 ## Project files
 
@@ -171,6 +220,7 @@ python send_mails.py
 | `mail_sender_gui.py` | Premium GUI application |
 | `send_mails.py` | CLI version |
 | `mail_core.py` | Shared mail and Excel logic |
+| `smtp_settings.py` | Gmail and hosted-domain SMTP presets |
 | `html_editor.py` | HTML email editor widget |
 | `session_store.py` | Save/load session and campaign progress |
 | `sample_recipients.xlsx` | Example Excel file |
@@ -179,8 +229,10 @@ python send_mails.py
 
 **Authentication failed**
 
-- Confirm you are using an app password, not your regular password
-- For Gmail, enable 2-Step Verification first
+- Gmail: use an App Password, not the regular password, and enable 2-Step Verification first
+- Hosted domain mail: use the mailbox password from Hostinger, cPanel, or the other panel
+- Confirm SMTP username is the full email address
+- Click **Test Connection** and match host, port, and encryption to the panel
 
 **Windows: `python` is not recognized**
 

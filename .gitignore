@@ -3,3 +3,12 @@ data/
 __pycache__/
 build/
 dist/
+
+# Credentials / saved settings - never commit
+mailflow_settings_IMPORT.json
+session.json
+session.backup.json
+*.credentials.json
+import_settings.ps1
+IMPORT_SETTINGS.bat
+BUILD_AND_IMPORT.bat
